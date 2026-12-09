@@ -44,7 +44,7 @@ jobs:
       EXECUCAO_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
       EVIDENCIA_HML: tag verificada em hml pelo workflow promover (ver execuções de hml desta tag)
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Validar a tag
         env: {TAG: "${{ inputs.tag }}"}
         run: '[[ "$TAG" =~ ^[0-9a-f]{7,40}$ ]] || { echo "tag inválida"; exit 1; }'
