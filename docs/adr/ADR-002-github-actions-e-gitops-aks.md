@@ -19,7 +19,7 @@ O código vai para o GitHub. O lab de deploy é o budo-lab (Azure DevOps, ACR, A
 
 ## Consequências
 - PR só entra com CI verde (exige proteção de branch, ver README).
-- Uma configuração manual única: app registration com credencial federada para `repo:alexandrebudo/luza-projetos:ref:refs/heads/main` e papel `AcrPush` no ACR.
+- Uma configuração manual única: app registration com credencial federada para `repo:alexandrebudo/LUZA-projetos:ref:refs/heads/main` e papel `AcrPush` no ACR.
 - Dois gits (código no GitHub, estado do cluster no Azure Repos): rastreabilidade pela tag da imagem, que é o commit curto daqui.
 
 ## Guardrails relacionados

@@ -75,7 +75,7 @@ Fluxo: branch → PR (template com Definition of Done) → CI verde → revisão
    ```bash
    APP=$(az ad app create --display-name gh-cadastro-projetos --query appId -o tsv)
    az ad sp create --id $APP
-   az ad app federated-credential create --id $APP --parameters '{"name":"main","issuer":"https://token.actions.githubusercontent.com","subject":"repo:alexandrebudo/luza-projetos:ref:refs/heads/main","audiences":["api://AzureADTokenExchange"]}'
+   az ad app federated-credential create --id $APP --parameters '{"name":"main","issuer":"https://token.actions.githubusercontent.com","subject":"repo:alexandrebudo/LUZA-projetos:ref:refs/heads/main","audiences":["api://AzureADTokenExchange"]}'
    az role assignment create --assignee $APP --role AcrPush --scope $(az acr show -n $ACR --query id -o tsv)
    ```
    Depois crie as **variáveis** do repositório (Settings → Secrets and variables → Actions → Variables): `ACR_NAME`, `AZURE_CLIENT_ID` (= `$APP`), `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`. Sem elas, o CI roda tudo e só não publica.
