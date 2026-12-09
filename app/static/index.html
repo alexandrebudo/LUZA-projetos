@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cadastro de Projetos — Timesheet</title>
+<style>
+  :root{--bg:#f6f7f9;--card:#fff;--ink:#1d2330;--muted:#667085;--line:#e4e7ec;--acc:#2454d6;--acc-soft:#eaf0ff;--err:#b42318;--ok:#067647}
+  *{box-sizing:border-box}
+  body{margin:0;font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+  header{background:var(--card);border-bottom:1px solid var(--line);padding:14px 24px;display:flex;align-items:baseline;gap:16px}
+  header h1{font-size:17px;margin:0}
+  header span{color:var(--muted);font-size:13px}
+  header a{margin-left:auto;color:var(--acc);text-decoration:none;font-size:13px}
+  nav{display:flex;gap:2px;padding:0 24px;background:var(--card);border-bottom:1px solid var(--line);overflow-x:auto}
+  nav button{border:0;background:none;padding:11px 14px;font:inherit;color:var(--muted);cursor:pointer;border-bottom:2px solid transparent;white-space:nowrap}
+  nav button.on{color:var(--acc);border-color:var(--acc);font-weight:600}
+  nav .seta{color:#c0c5cf;padding:11px 0;align-self:center}
+  main{padding:20px 24px;display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px;max-width:1400px}
+  @media(max-width:900px){main{grid-template-columns:1fr}}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:8px}
+  .barra{display:flex;gap:8px;padding:12px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+  .barra input,.barra select{flex:1;min-width:160px}
+  input,select,textarea{font:inherit;padding:7px 9px;border:1px solid var(--line);border-radius:6px;background:#fff;width:100%}
+  textarea{min-height:64px;resize:vertical}
+  table{width:100%;border-collapse:collapse}
+  th,td{text-align:left;padding:8px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{font-size:12px;color:var(--muted);font-weight:600;background:#fafbfc}
+  tr.sel td{background:var(--acc-soft)}
+  tbody tr{cursor:pointer}
+  tbody tr:hover td{background:#f9fafb}
+  .inativo td{color:#98a2b3}
+  .tag{display:inline-block;padding:1px 8px;border-radius:10px;background:#f2f4f7;font-size:12px}
+  .vazio{padding:28px;text-align:center;color:var(--muted)}
+  form{padding:16px;display:grid;gap:12px}
+  form h2{font-size:15px;margin:0}
+  label{display:grid;gap:4px;font-size:12px;color:var(--muted)}
+  label b{color:var(--err);font-weight:400}
+  .chk{display:flex;align-items:center;gap:8px;color:var(--ink);font-size:13px}
+  .chk input{width:auto}
+  .acoes{display:flex;gap:8px;flex-wrap:wrap}
+  button.b{border:1px solid var(--line);background:#fff;border-radius:6px;padding:7px 14px;font:inherit;cursor:pointer}
+  button.p{background:var(--acc);border-color:var(--acc);color:#fff}
+  button.x{color:var(--err)}
+  .msg{font-size:13px;min-height:18px}
+  .msg.err{color:var(--err)} .msg.ok{color:var(--ok)}
+  .rod{padding:8px 12px;color:var(--muted);font-size:12px}
+  code{background:#f2f4f7;padding:1px 5px;border-radius:4px;font-size:12px}
+  .api{padding:18px;grid-column:1/-1}
+  .api li{margin:6px 0}
+</style>
+</head>
+<body>
+<header>
+  <h1>Cadastro de Projetos</h1><span>estrutura para o timesheet</span>
+  <a href="/docs" target="_blank">API (Swagger) ↗</a>
+</header>
+<nav id="abas"></nav>
+<main id="conteudo"></main>
+
+<script>
+const API = "/api/v1";
+let META = [], atual = null, selecionado = null, cache = {};
+let navegacao = 0;  // muda a cada troca de aba; respostas atrasadas da aba anterior são descartadas
+const obsoleta = n => n !== navegacao;
+
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const $ = s => document.querySelector(s);
+
+async function req(url, opt = {}) {
+  const r = await fetch(url, {headers: {"Content-Type": "application/json"}, ...opt});
+  if (r.status === 204) return null;
+  const corpo = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    const erros = corpo.errors?.map(e => `${e.campo}: ${e.mensagem}`).join("; ");
+    throw new Error(erros || corpo.detail || r.statusText);
+  }
+  return corpo;
+}
+
+async function lista(slug) {
+  if (!cache[slug]) cache[slug] = await req(`${API}/${slug}?limit=1000`);
+  return cache[slug];
+}
+const rotuloDe = (rec, item) => {
+  const c = item.codigo && rec.exibir !== "codigo" && rec.exibir !== "numero" ? `${item.codigo} · ` : "";
+  return c + item[rec.exibir];
+};
+const recurso = slug => META.find(r => r.slug === slug);
+
+async function iniciar() {
+  META = await req(`${API}/_meta`);
+  const nav = $("#abas");
+  META.forEach((r, i) => {
+    if (i > 1) nav.insertAdjacentHTML("beforeend", `<span class="seta">›</span>`);
+    nav.insertAdjacentHTML("beforeend", `<button data-s="${r.slug}">${esc(r.rotulo_plural)}</button>`);
+  });
+  nav.insertAdjacentHTML("beforeend", `<button data-s="_api" style="margin-left:auto">Consumo via API</button>`);
+  nav.onclick = e => { const s = e.target.dataset.s; if (s) abrir(s); };
+  abrir(location.hash.slice(1) || "projetos");
+}
+
+function abrir(slug) {
+  navegacao++;
+  location.hash = slug;
+  document.querySelectorAll("nav button").forEach(b => b.classList.toggle("on", b.dataset.s === slug));
+  if (slug === "_api") return telaApi();
+  atual = recurso(slug); selecionado = null;
+  const pai = atual.campos.find(c => c.tipo === "ref");
+  $("#conteudo").innerHTML = `
+    <section class="card">
+      <div class="barra">
+        <input id="busca" placeholder="Buscar ${esc(atual.rotulo_plural.toLowerCase())}…">
+        ${pai ? `<select id="fpai"><option value="">Todos: ${esc(pai.rotulo)}</option></select>` : ""}
+        <select id="fativo"><option value="true">Ativos</option><option value="">Todos</option><option value="false">Inativos</option></select>
+      </div>
+      <div id="tabela"></div>
+    </section>
+    <section class="card"><form id="form" autocomplete="off"></form></section>`;
+  const n = navegacao;
+  if (pai) lista(pai.ref).then(itens => {
+    if (obsoleta(n)) return;
+    const rp = recurso(pai.ref);
+    $("#fpai").insertAdjacentHTML("beforeend", itens.map(i => `<option value="${i.id}">${esc(rotuloDe(rp, i))}</option>`).join(""));
+  });
+  let t; $("#busca").oninput = () => { clearTimeout(t); t = setTimeout(carregar, 250); };
+  $("#fativo").onchange = carregar;
+  if (pai) $("#fpai").onchange = carregar;
+  carregar(); formulario();
+}
+
+async function carregar() {
+  const n = navegacao;
+  const p = new URLSearchParams();
+  const q = $("#busca").value.trim(); if (q) p.set("q", q);
+  if ($("#fativo").value) p.set("ativo", $("#fativo").value);
+  if ($("#fpai")?.value) p.set("pai", $("#fpai").value);
+  const itens = await req(`${API}/${atual.slug}?${p}`);
+  const cols = atual.campos.filter(c => c.tipo !== "text").slice(0, 6);
+  const refs = {};
+  for (const c of cols.filter(c => c.tipo === "ref")) {
+    const rp = recurso(c.ref);
+    refs[c.nome] = Object.fromEntries((await lista(c.ref)).map(i => [i.id, rotuloDe(rp, i)]));
+  }
+  if (obsoleta(n)) return;
+  const fmt = (c, v) => v == null || v === "" ? "—"
+    : c.tipo === "ref" ? esc(refs[c.nome][v] ?? `#${v}`)
+    : c.tipo === "choice" ? `<span class="tag">${esc(v.replace("_", " "))}</span>`
+    : c.tipo === "date" ? v.split("-").reverse().join("/")
+    : c.tipo === "decimal" ? Number(v).toLocaleString("pt-BR", {minimumFractionDigits: 2})
+    : esc(v);
+  $("#tabela").innerHTML = itens.length ? `
+    <table><thead><tr>${cols.map(c => `<th>${esc(c.rotulo)}</th>`).join("")}</tr></thead>
+    <tbody>${itens.map(i => `<tr data-id="${i.id}" class="${i.ativo ? "" : "inativo"} ${selecionado?.id === i.id ? "sel" : ""}">
+      ${cols.map(c => `<td>${fmt(c, i[c.nome])}</td>`).join("")}</tr>`).join("")}</tbody></table>
+    <div class="rod">${itens.length} registro(s)${itens.some(i => !i.ativo) ? " · inativos em cinza" : ""}</div>`
+    : `<div class="vazio">Nenhum registro. Use o formulário ao lado para cadastrar.</div>`;
+  $("#tabela").onclick = e => {
+    const tr = e.target.closest("tr[data-id]"); if (!tr) return;
+    selecionado = itens.find(i => i.id == tr.dataset.id); formulario(selecionado);
+    document.querySelectorAll("tbody tr").forEach(r => r.classList.toggle("sel", r === tr));
+  };
+}
+
+async function formulario(item = null) {
+  const n = navegacao;
+  const campos = await Promise.all(atual.campos.map(async c => {
+    const v = item ? item[c.nome] : (c.padrao ?? "");
+    const ob = c.obrigatorio ? " <b>*</b>" : "";
+    let ctl;
+    if (c.tipo === "ref") {
+      const rp = recurso(c.ref), itens = await lista(c.ref);
+      ctl = `<select name="${c.nome}" ${c.obrigatorio ? "required" : ""}><option value="">Selecione…</option>
+        ${itens.filter(i => i.ativo || i.id === v).map(i => `<option value="${i.id}" ${i.id === v ? "selected" : ""}>${esc(rotuloDe(rp, i))}</option>`).join("")}</select>
+        ${itens.length ? "" : `<small>Cadastre antes em ${esc(rp.rotulo_plural)}.</small>`}`;
+    } else if (c.tipo === "choice") {
+      ctl = `<select name="${c.nome}">${c.opcoes.map(o => `<option value="${o}" ${o === v ? "selected" : ""}>${o.replace("_", " ")}</option>`).join("")}</select>`;
+    } else if (c.tipo === "text") {
+      ctl = `<textarea name="${c.nome}">${esc(v)}</textarea>`;
+    } else {
+      const tipo = c.tipo === "date" ? "date" : c.tipo === "decimal" ? "number" : "text";
+      ctl = `<input name="${c.nome}" type="${tipo}" ${tipo === "number" ? 'step="0.01"' : ""} value="${esc(v)}"
+        ${c.max_len ? `maxlength="${c.max_len}"` : ""} ${c.obrigatorio ? "required" : ""}>`;
+    }
+    return `<label><span>${esc(c.rotulo)}${ob}</span>${ctl}</label>`;
+  }));
+  if (obsoleta(n)) return;
+  const f = $("#form");
+  f.innerHTML = `<h2>${item ? "Editar" : "Novo"} ${esc(atual.rotulo.toLowerCase())}</h2>
+    ${campos.join("")}
+    <label class="chk"><input type="checkbox" name="ativo" ${!item || item.ativo ? "checked" : ""}> Ativo</label>
+    <div class="acoes">
+      <button class="b p" type="submit">${item ? "Salvar" : "Cadastrar"}</button>
+      ${item ? `<button class="b" type="button" id="novo">Novo</button><button class="b x" type="button" id="excluir">Excluir</button>` : ""}
+    </div>
+    <div class="msg" id="msg"></div>`;
+  f.onsubmit = async e => {
+    e.preventDefault();
+    const dados = {};
+    for (const c of atual.campos) {
+      const v = f.elements[c.nome].value.trim();
+      dados[c.nome] = v === "" ? null : c.tipo === "ref" ? Number(v) : v;
+    }
+    dados.ativo = f.elements.ativo.checked;
+    try {
+      const salvo = await req(item ? `${API}/${atual.slug}/${item.id}` : `${API}/${atual.slug}`,
+        {method: item ? "PUT" : "POST", body: JSON.stringify(dados)});
+      delete cache[atual.slug];
+      selecionado = salvo; await carregar(); await formulario(salvo);
+      aviso(item ? "Alterações salvas." : "Cadastrado.", "ok");
+    } catch (err) { aviso(err.message, "err"); }
+  };
+  if (item) {
+    $("#novo").onclick = () => { selecionado = null; carregar(); formulario(); };
+    $("#excluir").onclick = async () => {
+      if (!confirm(`Excluir "${item[atual.exibir]}"? Essa ação não pode ser desfeita.`)) return;
+      try { await req(`${API}/${atual.slug}/${item.id}`, {method: "DELETE"});
+        delete cache[atual.slug]; selecionado = null; await carregar(); await formulario(); aviso("Excluído.", "ok");
+      } catch (err) { aviso(err.message, "err"); }
+    };
+  }
+}
+function aviso(t, tipo) { const m = $("#msg"); if (m) { m.textContent = t; m.className = "msg " + tipo; } }
+
+function telaApi() {
+  const base = location.origin;
+  $("#conteudo").innerHTML = `<section class="card api">
+    <h2 style="margin-top:0">Consumo da lista por outros sistemas</h2>
+    <p>Endpoints somente leitura, com a hierarquia já resolvida. Sem autenticação nesta versão.</p>
+    <ul>
+      <li><code>GET ${base}/api/v1/catalogo/projetos</code> — projetos ativos com serviço, contrato, centro de custo, departamento e empresa.
+        Filtros: <code>empresa_id</code>, <code>departamento_id</code>, <code>centro_custo_id</code>, <code>contrato_id</code>, <code>servico_id</code>,
+        <code>status</code>, <code>q</code>, <code>incluir_inativos</code>, <code>limit</code>, <code>offset</code>. Total em <code>X-Total-Count</code>.</li>
+      <li><code>GET ${base}/api/v1/catalogo/projetos/{codigo}</code> — um projeto pelo código.</li>
+      <li><code>GET ${base}/api/v1/catalogo/estrutura</code> — árvore completa, de empresas a projetos.</li>
+      <li><code>GET ${base}/openapi.json</code> — contrato OpenAPI, para gerar clientes.</li>
+    </ul>
+    <p><a href="/api/v1/catalogo/projetos" target="_blank">Ver a lista agora ↗</a> · <a href="/docs" target="_blank">Testar no Swagger ↗</a></p>
+  </section>`;
+}
+
+iniciar().catch(e => $("#conteudo").innerHTML = `<div class="card vazio">Falha ao carregar: ${esc(e.message)}</div>`);
+</script>
+</body>
+</html>

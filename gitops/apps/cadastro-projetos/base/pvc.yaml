@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: cadastro-projetos-dados}
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: managed-csi   # Azure Disk padrão do AKS
+  resources: {requests: {storage: 1Gi}}

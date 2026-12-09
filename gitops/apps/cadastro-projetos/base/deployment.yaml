@@ -1,0 +1,28 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cadastro-projetos
+  labels: {app: cadastro-projetos}
+spec:
+  replicas: 1                     # SQLite: uma réplica só. Com PostgreSQL pode escalar.
+  strategy: {type: Recreate}      # o disco (RWO) só monta em um pod por vez
+  selector: {matchLabels: {app: cadastro-projetos}}
+  template:
+    metadata: {labels: {app: cadastro-projetos}}
+    spec:
+      securityContext: {runAsNonRoot: true, runAsUser: 10001, fsGroup: 10001}
+      containers:
+        - name: cadastro-projetos
+          image: <acr>.azurecr.io/cadastro-projetos:placeholder
+          ports: [{containerPort: 8080}]
+          env:
+            - {name: DATABASE_URL, value: "sqlite:////data/cadastro.db"}
+          volumeMounts: [{name: dados, mountPath: /data}]
+          readinessProbe: {httpGet: {path: /health, port: 8080}, periodSeconds: 5}
+          livenessProbe: {httpGet: {path: /health, port: 8080}, periodSeconds: 10}
+          resources:
+            requests: {cpu: 50m, memory: 96Mi}
+            limits: {cpu: 250m, memory: 256Mi}
+      volumes:
+        - name: dados
+          persistentVolumeClaim: {claimName: cadastro-projetos-dados}

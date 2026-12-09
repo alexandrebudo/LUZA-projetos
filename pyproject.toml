@@ -1,0 +1,42 @@
+[project]
+name = "cadastro-projetos"
+version = "0.1.0"
+description = "Cadastro da estrutura de projetos do timesheet, com API de catálogo"
+requires-python = ">=3.12"
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S"]
+ignore = ["B008"]  # Depends() em argumentos é o padrão do FastAPI
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S603", "S310", "E402", "E501"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.coverage.run]
+source = ["app"]
+
+[tool.coverage.report]
+fail_under = 85
+show_missing = true
+
+[tool.importlinter]
+root_package = "app"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Camadas: borda (main) > cadastros/observabilidade > modelo > banco"
+type = "layers"
+layers = ["app.main", "app.recursos | app.observabilidade", "app.models", "app.db"]
+
+[[tool.importlinter.contracts]]
+name = "Modelo de dados não conhece a camada web (FastAPI/Starlette/Pydantic)"
+type = "forbidden"
+source_modules = ["app.models", "app.db"]
+forbidden_modules = ["fastapi", "starlette", "pydantic"]

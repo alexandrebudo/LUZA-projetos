@@ -1,0 +1,6 @@
+.git
+data
+tests
+gitops
+**/__pycache__
+*.db
