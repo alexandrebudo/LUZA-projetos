@@ -48,7 +48,8 @@ tests/e2e/           testes de tela (Playwright)
 docs/specs/          specs (nosso método, SDD)
 docs/adr/            decisões de arquitetura
 docs/qualidade/      plano de testes, riscos, checklist de segurança
-gitops/              manifestos Kustomize a copiar para o repositório gitops do budo-lab
+gitops/              manifestos Kustomize do app (o CD copia para o repositório gitops do budo-lab)
+deploy/              scripts de promoção, verificação e configuração do Azure
 .github/             CI, Dependabot, CODEOWNERS, templates de PR e issue
 ```
 
@@ -70,16 +71,31 @@ Fluxo: branch → PR (template com Definition of Done) → CI verde → revisão
 
 ## Entrega no Azure (budo-lab)
 
-1. **Proteção da `main`** (Settings → Branches): exigir PR, 1 aprovação, revisão de CODEOWNERS e os checks `Lint, arquitetura, testes e auditoria`, `E2E da tela (Playwright)` e `Imagem (build, varredura e publicação no ACR)`.
-2. **Publicação no ACR por OIDC** (ADR-002), uma vez:
-   ```bash
-   APP=$(az ad app create --display-name gh-cadastro-projetos --query appId -o tsv)
-   az ad sp create --id $APP
-   az ad app federated-credential create --id $APP --parameters '{"name":"main","issuer":"https://token.actions.githubusercontent.com","subject":"repo:alexandrebudo/LUZA-projetos:ref:refs/heads/main","audiences":["api://AzureADTokenExchange"]}'
-   az role assignment create --assignee $APP --role AcrPush --scope $(az acr show -n $ACR --query id -o tsv)
-   ```
-   Depois crie as **variáveis** do repositório (Settings → Secrets and variables → Actions → Variables): `ACR_NAME`, `AZURE_CLIENT_ID` (= `$APP`), `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`. Sem elas, o CI roda tudo e só não publica.
-3. **GitOps**: copie `gitops/apps/cadastro-projetos/` para o repositório `gitops` (Azure Repos), troque `<acr>` e `<seu-ip-publico>` (ADR-003) e inclua o app em `envs/dev` com `newTag` = commit curto publicado pelo CI. Promoção dev → hml → prd conforme a skill de deploy do budo-lab (prd só por PR).
+```
+PR → CI (testes, E2E, auditoria, Trivy) → merge na main
+   → imagem no ACR (tag = commit curto) → commit em envs/dev do gitops → Flux → verificação   [automático]
+   → workflow "promover" hml  → commit em envs/hml → Flux → verificação                      [manual]
+   → workflow "promover" prd  → PR para a branch prd do gitops → aprovação humana → Flux     [manual + aprovação]
+```
+
+- O pipeline **só mexe no git** (repositório `gitops` no Azure Repos); quem aplica no AKS é o Flux. No cluster, só leitura (DEP-04).
+- A mesma imagem passa por dev → hml → prd; o script recusa promover uma tag que não está no ambiente anterior.
+- Autenticação por **OIDC**, sem segredo guardado: a mesma identidade publica no ACR, faz commit no gitops e lê o cluster.
+- Sem login (ADR-003): cada ambiente recebe `loadBalancerSourceRanges` gerado de `IPS_PERMITIDOS`; `0.0.0.0/0` é recusado.
+
+| Peça | Arquivo |
+|---|---|
+| CI + deploy em dev | `.github/workflows/ci.yml` |
+| Promoção hml/prd e verificação de prd | `.github/workflows/promover.yml` |
+| Commit no gitops / PR de prd | `deploy/promover.sh` (testado em `tests/test_deploy.py`) |
+| Verificação do ambiente | `deploy/verificar.sh` |
+| Configuração única do Azure | `deploy/bootstrap-azure.sh descobrir` e `configurar` |
+
+**Configuração única:** `az login` com a conta dona do lab, depois `deploy/bootstrap-azure.sh configurar`. O script imprime as variáveis para criar no GitHub (Settings → Secrets and variables → Actions → **Variables**): `ACR_NAME`, `AKS_RG`, `AKS_NAME`, `ADO_ORG`, `ADO_PROJECT`, `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `IPS_PERMITIDOS`. Sem elas, o CI roda tudo e não publica nem faz deploy.
+
+**Proteja a `main`** (Settings → Branches): PR obrigatório, 1 aprovação, CODEOWNERS e os checks do CI.
+
+**Rollback:** `git revert` do commit `deploy(cadastro-projetos): <amb> -> <tag>` no gitops (dev/hml) ou PR de revert na `prd`. O commit traz a tag anterior.
 
 Custo: 1 disco de 1 GiB e 1 IP público por ambiente.
 
@@ -88,7 +104,7 @@ Custo: 1 disco de 1 GiB e 1 IP público por ambiente.
 | ADR | Decisão |
 |---|---|
 | [ADR-001](docs/adr/ADR-001-monolito-fastapi-sqlite.md) | Monolito FastAPI, SQLite trocável por PostgreSQL via `DATABASE_URL`; exceções conscientes a guardrails |
-| [ADR-002](docs/adr/ADR-002-github-actions-e-gitops-aks.md) | CI no GitHub Actions, imagem no ACR por OIDC, promoção via GitOps no AKS |
+| [ADR-002](docs/adr/ADR-002-github-actions-e-gitops-aks.md) | CI/CD no GitHub Actions, OIDC sem segredo, deploy via commit no gitops do Azure Repos e Flux no AKS |
 | [ADR-003](docs/adr/ADR-003-sem-autenticacao-na-v0.md) | v0.1 sem login, restrita por IP de origem |
 
 ## Histórico de versões

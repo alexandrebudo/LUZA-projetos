@@ -13,7 +13,7 @@ spec:
       securityContext: {runAsNonRoot: true, runAsUser: 10001, fsGroup: 10001}
       containers:
         - name: cadastro-projetos
-          image: <acr>.azurecr.io/cadastro-projetos:placeholder
+          image: cadastro-projetos   # registro e tag definidos por ambiente (deploy/promover.sh)
           ports: [{containerPort: 8080}]
           env:
             - {name: DATABASE_URL, value: "sqlite:////data/cadastro.db"}

@@ -3,8 +3,7 @@ kind: Service
 metadata: {name: cadastro-projetos}
 spec:
   type: LoadBalancer              # IP público (custo, DEP-02)
-  # Sem login na v0.1 (ADR-003): só os IPs abaixo alcançam a tela e a API. Obrigatório preencher.
-  loadBalancerSourceRanges:
-    - <seu-ip-publico>/32
+  # Sem login na v0.1 (ADR-003): a restrição por IP de origem é aplicada por ambiente,
+  # em envs/<amb>/cadastro-projetos-acesso.yaml, gerado por deploy/promover.sh.
   selector: {app: cadastro-projetos}
   ports: [{port: 80, targetPort: 8080}]

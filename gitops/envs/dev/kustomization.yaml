@@ -1,9 +1,0 @@
-# Trecho a mesclar no envs/dev/kustomization.yaml do repositório gitops
-# (branch main).
-namespace: dev
-resources:
-  - namespace.yaml
-  - ../../apps/cadastro-projetos/base
-images:
-  - name: <acr>.azurecr.io/cadastro-projetos
-    newTag: <sha>

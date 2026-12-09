@@ -1,6 +1,6 @@
 # ADR-002: Código e CI no GitHub; entrega no AKS do budo-lab via GitOps
 
-Status: Aceito
+Status: Aceito (revisado em 2026-12-09: CD automatizado)
 Data: 2026-12-09
 Autor: Martin (revisado por: Alexandre Budó)
 
@@ -10,7 +10,11 @@ O código vai para o GitHub. O lab de deploy é o budo-lab (Azure DevOps, ACR, A
 ## Decisão
 - **CI no GitHub Actions** (`.github/workflows/ci.yml`): lint, teste de arquitetura, testes de API com cobertura mínima, E2E Playwright, pip-audit, build e varredura da imagem com Trivy.
 - **Publicação no ACR** pelo próprio workflow, em push na `main`, autenticando por **OIDC** (credencial federada no Entra ID), sem segredo de longa duração. Fica desligada até as variáveis `ACR_NAME`, `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` e `AZURE_SUBSCRIPTION_ID` existirem no repositório.
-- **Promoção** dev → hml → prd continua no repositório `gitops` (Azure Repos) e no Flux, conforme a skill de deploy do budo-lab. Os manifestos ficam versionados aqui em `gitops/` como fonte, e são copiados para lá.
+- **Promoção** dev → hml → prd pelo repositório `gitops` (Azure Repos) e Flux, conforme a skill de deploy do budo-lab, automatizada por `deploy/promover.sh`:
+  - dev: automático após a imagem; hml: workflow manual; prd: workflow manual que abre PR para a branch `prd` (aprovação humana).
+  - A mesma identidade OIDC obtém token do Azure DevOps (recurso `499b84ac-…`) para commit e PR: sem PAT.
+  - Verificação somente leitura (`deploy/verificar.sh`): imagem aplicada pelo Flux, rollout concluído, pods prontos (readiness em `/health`) e restrição de IP presente.
+  - Os manifestos do app ficam versionados aqui em `gitops/apps/cadastro-projetos/base`; o script copia a cada promoção.
 - Actions de terceiros **fixadas por hash de commit**.
 
 ## Alternativas consideradas

@@ -15,6 +15,7 @@ Garantir que a estrutura de projetos é íntegra e que o catálogo entrega a out
 | R4 | Quebra de contrato do catálogo | Integrações param | Regra aditiva (SPEC §4); teste de contrato pendente (L2) |
 | R5 | Exposição pública sem login | Alteração ou exclusão por terceiros | Restrição de IP obrigatória (ADR-003); checklist manual M1 |
 | R6 | Tela mostra dados de outra aba (corrida assíncrona) | Cadastro no pai errado | Defeito D1 corrigido; E2E com rede lenta (CA-08) |
+| R8 | Promoção de imagem não testada, IP aberto ou tag forjada no deploy | Versão errada ou cadastro exposto | `promover.sh` recusa tag fora da sequência, `0.0.0.0/0` e tags inválidas; 16 testes |
 | R7 | Dependência ou action comprometida | Vazamento de credenciais do pipeline | pip-audit, Trivy, Dependabot, actions fixadas por hash |
 
 ## 3. Níveis de teste
@@ -24,6 +25,7 @@ Garantir que a estrutura de projetos é íntegra e que o catálogo entrega a out
 | Arquitetura | import-linter | `pyproject.toml` | 2 contratos |
 | API (integração em processo, SQLite real) | pytest + TestClient | `tests/test_api.py` | 18 |
 | E2E (tela + API + banco) | Playwright | `tests/e2e/` | 3 |
+| Deploy (scripts contra gitops falso) | pytest + git + kustomize | `tests/test_deploy.py` | 16 |
 | Segurança estática | pip-audit, Trivy, ruff (S) | CI | — |
 
 ## 4. Casos principais
