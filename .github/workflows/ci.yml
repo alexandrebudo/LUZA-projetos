@@ -33,7 +33,7 @@ jobs:
         run: pytest tests/test_api.py --cov=app --cov-report=term --cov-report=xml --junitxml=resultado-api.xml
       - name: Vulnerabilidades em dependências (pip-audit)
         run: pip-audit -r requirements.txt
-      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with: {name: resultados-api, path: "resultado-api.xml\ncoverage.xml"}
 
@@ -48,7 +48,7 @@ jobs:
       - run: pip install -r requirements-dev.txt && playwright install --with-deps chromium
       - name: Fluxos críticos pela tela
         run: pytest tests/e2e --browser chromium --tracing retain-on-failure --video retain-on-failure --output test-results
-      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with: {name: evidencias-e2e, path: test-results}
 
