@@ -1,8 +1,8 @@
 -r requirements.txt
 pytest==9.*
 pytest-cov==7.*
-pytest-playwright==0.7.*
-httpx==0.28.*
-ruff==0.15.*
+pytest-playwright==0.10.*
+httpx==0.29.*
+ruff==0.17.*
 pip-audit==2.*
 import-linter==2.*
