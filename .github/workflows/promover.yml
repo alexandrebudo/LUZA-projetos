@@ -1,67 +1,124 @@
-name: promover
+name: Promover
 
-# Promoção manual: hml (commit no gitops + verificação) ou prd (PR no gitops; aprovação humana no Azure DevOps).
-# Depois do merge do PR de prd, rode de novo com "somente_verificar" para registrar a evidência.
+# hml: copia a versão de dev, publica e verifica (reverte sozinho se falhar).
+# prd: abre um PR de release para a branch prd; uma pessoa aprova e mescla (DEP-03).
 on:
   workflow_dispatch:
     inputs:
-      ambiente:
+      destino:
         description: Ambiente de destino
         type: choice
         options: [hml, prd]
         required: true
       tag:
-        description: Commit curto da imagem (precisa estar no ambiente anterior)
-        type: string
-        required: true
-      somente_verificar:
-        description: Só verificar o ambiente (ex. prd depois do merge)
-        type: boolean
-        default: false
+        description: Tag (SHA curto). Vazio = a que está no ambiente anterior (dev para hml, hml para prd)
+        required: false
 
-permissions:
-  contents: read
-  id-token: write
+concurrency: {group: "promover-${{ inputs.destino }}", cancel-in-progress: false}
 
-concurrency:
-  group: promover-${{ inputs.ambiente }}
-  cancel-in-progress: false
+env:
+  TAG_INFORMADA: ${{ inputs.tag }}
+  ACR: ${{ vars.ACR_NAME }}
+  AKS_NAME: ${{ vars.AKS_NAME }}
+  AKS_RG: ${{ vars.AKS_RG }}
 
 jobs:
-  promover:
-    name: ${{ inputs.somente_verificar && 'Verificar' || 'Promover' }} ${{ inputs.ambiente }} -> ${{ inputs.tag }}
-    if: github.ref == 'refs/heads/main'
+  hml:
+    if: inputs.destino == 'hml'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    env:
-      ACR_NAME: ${{ vars.ACR_NAME }}
-      ADO_ORG: ${{ vars.ADO_ORG }}
-      ADO_PROJECT: ${{ vars.ADO_PROJECT }}
-      AKS_RG: ${{ vars.AKS_RG }}
-      AKS_NAME: ${{ vars.AKS_NAME }}
-      IPS_PERMITIDOS: ${{ vars.IPS_PERMITIDOS }}
-      ORIGEM_URL: ${{ github.server_url }}/${{ github.repository }}/commit/${{ inputs.tag }}
-      EXECUCAO_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-      EVIDENCIA_HML: tag verificada em hml pelo workflow promover (ver execuções de hml desta tag)
+    environment: hml
+    permissions: {contents: write, id-token: write}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - name: Validar a tag
-        env: {TAG: "${{ inputs.tag }}"}
-        run: '[[ "$TAG" =~ ^[0-9a-f]{7,40}$ ]] || { echo "tag inválida"; exit 1; }'
+        with: {ref: main}
+      - name: Escolher a versão
+        id: versao
+        run: |
+          TAG="${TAG_INFORMADA:-$(python3 scripts/ambiente.py tag dev)}"
+          [[ -n "$TAG" ]] || { echo "dev ainda não tem versão publicada"; exit 1; }
+          [[ "$TAG" =~ ^[0-9a-f]{7,40}$ ]] || { echo "tag inválida: use o SHA curto do git"; exit 1; }
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
       - uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
-      - name: Ferramentas (kustomize, kubectl, kubelogin)
+      - name: Conferir que a imagem existe no ACR (nunca reconstrói entre ambientes)
+        run: az acr repository show-tags -n "$ACR" --repository cadastro-projetos -o tsv | grep -qx "${{ steps.versao.outputs.tag }}"
+      - name: Promover para hml
+        id: promocao
         run: |
-          curl -sSL "https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2Fv5.7.1/kustomize_v5.7.1_linux_amd64.tar.gz" | sudo tar -xz -C /usr/local/bin
-          sudo az aks install-cli --only-show-errors
-      - name: Promover (commit em hml ou PR para prd)
-        if: ${{ !inputs.somente_verificar }}
-        env: {AMB: "${{ inputs.ambiente }}", TAG: "${{ inputs.tag }}"}
-        run: deploy/promover.sh "$AMB" "$TAG"
-      - name: Verificar
-        if: ${{ inputs.ambiente == 'hml' || inputs.somente_verificar }}
-        env: {AMB: "${{ inputs.ambiente }}", TAG: "${{ inputs.tag }}"}
-        run: deploy/verificar.sh "$AMB" "$TAG"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          python3 scripts/ambiente.py gerar hml --acr "$ACR" --tag "${{ steps.versao.outputs.tag }}"
+          if git diff --quiet; then echo "hml já está nesta versão"; exit 0; fi
+          git commit -am "deploy(cadastro-projetos): hml -> ${{ steps.versao.outputs.tag }} [skip ci]"
+          for _ in 1 2 3; do git push && break; git pull --rebase; done
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Verificar hml
+        run: scripts/verificar.sh hml "${{ steps.versao.outputs.tag }}"
+      - name: Reverter a promoção se a verificação falhou
+        if: failure() && steps.promocao.outputs.commit != ''
+        run: |
+          git pull --rebase
+          git revert --no-edit "${{ steps.promocao.outputs.commit }}"
+          git commit --amend -m "revert(cadastro-projetos): hml volta à versão anterior; verificação falhou [skip ci]"
+          git push
+
+  prd:
+    if: inputs.destino == 'prd'
+    runs-on: ubuntu-latest
+    permissions: {contents: write, pull-requests: write}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with: {fetch-depth: 0}
+      - name: Montar o pacote de release
+        id: release
+        run: |
+          git fetch origin main prd
+          git checkout -q origin/main -- scripts/ambiente.py gitops/envs/hml
+          HML=$(python3 scripts/ambiente.py tag hml)
+          TAG="${TAG_INFORMADA:-$HML}"
+          [[ "$TAG" =~ ^[0-9a-f]{7,40}$ ]] || { echo "tag inválida: use o SHA curto do git"; exit 1; }
+          [[ -n "$TAG" ]] || { echo "hml ainda não tem versão publicada"; exit 1; }
+          [[ "$TAG" == "$HML" ]] || { echo "Só vai para prd o que está verificado em hml ($HML)."; exit 1; }
+          git checkout -q origin/prd -- gitops/envs/prd
+          ANTERIOR=$(python3 scripts/ambiente.py tag prd)
+          git reset -q --hard
+          {
+            echo "body<<FIM"
+            echo "## Release cadastro-projetos \`$TAG\` para prd"
+            echo
+            echo "**Versão anterior em prd (rollback):** \`${ANTERIOR:-nenhuma}\`"
+            echo
+            echo "**Evidência de hml:** a tag \`$TAG\` está publicada em hml e passou pela verificação automática"
+            echo "(Flux aplicado, rollout concluído, /health/ready, API e site com HTTP 200). Ver a última execução do workflow Promover/hml."
+            echo
+            echo "### O que muda"
+            if [[ -n "$ANTERIOR" ]]; then git log --oneline --no-merges "$ANTERIOR..$TAG" -- . ':!gitops/envs'; else git log --oneline --no-merges -20 "$TAG" -- . ':!gitops/envs'; fi
+            echo
+            echo "### Riscos e o que observar"
+            echo "- Deploy com \`strategy: Recreate\`: alguns segundos fora do ar (ADR-001)."
+            echo "- Depois do merge, o workflow \"Verificar prd\" confere o ambiente. Se falhar, abra um PR de revert para prd."
+            echo FIM
+          } >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+      - name: Criar branch de release e abrir PR para prd
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.release.outputs.tag }}
+          BODY: ${{ steps.release.outputs.body }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          RAMO="release/cadastro-projetos-$TAG"
+          git checkout -q -B "$RAMO" origin/prd
+          git merge --no-edit -m "release: traz main para prd ($TAG)" origin/main
+          python3 scripts/ambiente.py gerar prd --acr "$ACR" --tag "$TAG"
+          git commit -am "release(cadastro-projetos): prd -> $TAG"
+          git push -f origin "$RAMO"
+          if ! gh pr create --base prd --head "$RAMO" --title "release(cadastro-projetos): prd -> $TAG" --body "$BODY"; then
+            URL="${{ github.server_url }}/${{ github.repository }}/compare/prd...$RAMO?expand=1"
+            echo "Não consegui abrir o PR automaticamente. Abra aqui: $URL"
+            echo "PR de release: abrir em $URL" >> "$GITHUB_STEP_SUMMARY"
+          fi

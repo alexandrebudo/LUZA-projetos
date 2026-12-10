@@ -13,13 +13,15 @@ spec:
       securityContext: {runAsNonRoot: true, runAsUser: 10001, fsGroup: 10001}
       containers:
         - name: cadastro-projetos
-          image: cadastro-projetos   # registro e tag definidos por ambiente (deploy/promover.sh)
+          image: cadastro-projetos   # registro e tag definidos por ambiente (scripts/ambiente.py)
           ports: [{containerPort: 8080}]
           env:
             - {name: DATABASE_URL, value: "sqlite:////data/cadastro.db"}
+            - {name: UVICORN_ROOT_PATH, value: /projetos}   # prefixo no ingress; o Swagger usa (ADR-004)
           volumeMounts: [{name: dados, mountPath: /data}]
           readinessProbe: {httpGet: {path: /health, port: 8080}, periodSeconds: 5}
           livenessProbe: {httpGet: {path: /health, port: 8080}, periodSeconds: 10}
+          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
           resources:
             requests: {cpu: 50m, memory: 96Mi}
             limits: {cpu: 250m, memory: 256Mi}

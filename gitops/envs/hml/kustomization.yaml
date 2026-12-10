@@ -1,0 +1,4 @@
+# Gerado por scripts/ambiente.py — não edite à mão.
+namespace: cadastro-projetos-hml
+resources:
+  - namespace.yaml

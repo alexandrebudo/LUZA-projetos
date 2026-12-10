@@ -2,8 +2,6 @@ apiVersion: v1
 kind: Service
 metadata: {name: cadastro-projetos}
 spec:
-  type: LoadBalancer              # IP público (custo, DEP-02)
-  # Sem login na v0.1 (ADR-003): a restrição por IP de origem é aplicada por ambiente,
-  # em envs/<amb>/cadastro-projetos-acesso.yaml, gerado por deploy/promover.sh.
+  type: ClusterIP                 # acesso externo pelo ingress do ambiente, em /projetos (ADR-004)
   selector: {app: cadastro-projetos}
   ports: [{port: 80, targetPort: 8080}]

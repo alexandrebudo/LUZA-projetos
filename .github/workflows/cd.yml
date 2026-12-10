@@ -1,0 +1,77 @@
+name: CD
+
+# Padrão comum aos serviços da LUZA (ADR-004). Depois do CI verde em main: constrói a imagem uma vez, publica no ACR e promove para dev pelo git.
+on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+concurrency: {group: cd-dev, cancel-in-progress: false}
+
+permissions:
+  contents: write
+  id-token: write
+
+jobs:
+  dev:
+    # Só depois do provisionamento (infra/provisionar.sh cria as variáveis); antes disso o job é pulado.
+    if: vars.AZURE_CLIENT_ID != '' && (github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'))
+    runs-on: ubuntu-latest
+    environment: dev
+    env:
+      ACR: ${{ vars.ACR_NAME }}
+      AKS_NAME: ${{ vars.AKS_NAME }}
+      AKS_RG: ${{ vars.AKS_RG }}
+      SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+    steps:
+      - name: Código da versão aprovada no CI
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with: {ref: "${{ env.SHA }}", path: app}
+      - name: Repositório em main (para o commit de promoção)
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with: {ref: main, path: gitops}
+      - uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Build e push da imagem (uma vez por commit)
+        id: imagem
+        working-directory: app
+        run: |
+          TAG=$(git rev-parse --short=7 HEAD)
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          if az acr repository show-tags -n "$ACR" --repository cadastro-projetos -o tsv 2>/dev/null | grep -qx "$TAG"; then
+            echo "Imagem $TAG já existe no ACR; não reconstrói."
+            exit 0
+          fi
+          az acr login -n "$ACR"
+          docker build -t "$ACR.azurecr.io/cadastro-projetos:$TAG" \
+            --label org.opencontainers.image.revision="$SHA" \
+            --label org.opencontainers.image.source="${{ github.server_url }}/${{ github.repository }}" .
+          docker push "$ACR.azurecr.io/cadastro-projetos:$TAG"
+      - name: Promover para dev (commit em gitops/envs/dev)
+        id: promocao
+        working-directory: gitops
+        env: {TAG: "${{ steps.imagem.outputs.tag }}"}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          python3 scripts/ambiente.py gerar dev --acr "$ACR" --tag "$TAG"
+          if git diff --quiet; then echo "dev já está em $TAG"; exit 0; fi
+          git commit -am "deploy(cadastro-projetos): dev -> $TAG [skip ci]"
+          for _ in 1 2 3; do git push && break; git pull --rebase; done
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Verificar dev
+        working-directory: gitops
+        run: scripts/verificar.sh dev "${{ steps.imagem.outputs.tag }}"
+      - name: Reverter a promoção se a verificação falhou
+        if: failure() && steps.promocao.outputs.commit != ''
+        working-directory: gitops
+        run: |
+          git pull --rebase
+          git revert --no-edit "${{ steps.promocao.outputs.commit }}"
+          git commit --amend -m "revert(cadastro-projetos): dev volta à versão anterior; verificação de ${{ steps.imagem.outputs.tag }} falhou [skip ci]"
+          git push
