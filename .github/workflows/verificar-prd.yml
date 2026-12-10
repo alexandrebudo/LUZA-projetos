@@ -1,0 +1,40 @@
+name: Verificar prd
+
+# Roda quando um PR de release é mesclado em prd. Só verifica; rollback em prd é sempre por PR (DEP-07).
+on:
+  push:
+    branches: [prd]
+    paths: ["gitops/**"]
+  workflow_dispatch:
+
+concurrency: {group: verificar-prd, cancel-in-progress: false}
+
+jobs:
+  prd:
+    runs-on: ubuntu-latest
+    environment: prd
+    permissions: {contents: read, id-token: write}
+    env:
+      AKS_NAME: ${{ vars.AKS_NAME }}
+      AKS_RG: ${{ vars.AKS_RG }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with: {ref: prd}
+      - id: versao
+        run: echo "tag=$(python3 scripts/ambiente.py tag prd)" >> "$GITHUB_OUTPUT"
+      - uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2
+        if: steps.versao.outputs.tag != ''
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Verificar prd
+        if: steps.versao.outputs.tag != ''
+        run: scripts/verificar.sh prd "${{ steps.versao.outputs.tag }}"
+      - name: Orientar rollback
+        if: failure()
+        run: |
+          {
+            echo "### Verificação de prd falhou"
+            echo "Abra um PR de revert do último merge em prd e peça aprovação com urgência. Não use force push."
+          } >> "$GITHUB_STEP_SUMMARY"

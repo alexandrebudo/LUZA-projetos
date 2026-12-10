@@ -48,8 +48,9 @@ tests/e2e/           testes de tela (Playwright)
 docs/specs/          specs (nosso método, SDD)
 docs/adr/            decisões de arquitetura
 docs/qualidade/      plano de testes, riscos, checklist de segurança
-gitops/              manifestos Kustomize do app (o CD copia para o repositório gitops do budo-lab)
-deploy/              scripts de promoção, verificação e configuração do Azure
+gitops/              manifestos do app e de cada ambiente (o Flux lê daqui; envs gerados por scripts/ambiente.py)
+scripts/             gerador de ambientes e verificação pós-deploy
+infra/               provisionamento único no Azure (provisionar.sh)
 .github/             CI, Dependabot, CODEOWNERS, templates de PR e issue
 ```
 
@@ -71,41 +72,45 @@ Fluxo: branch → PR (template com Definition of Done) → CI verde → revisão
 
 ## Entrega no Azure (budo-lab)
 
+Mesmo padrão do luza-users e do luza-timesheet (ADR-004): manifestos neste repositório, Flux lendo o GitHub.
+
 ```
-PR → CI (testes, E2E, auditoria, Trivy) → merge na main
-   → imagem no ACR (tag = commit curto) → commit em envs/dev do gitops → Flux → verificação   [automático]
-   → workflow "promover" hml  → commit em envs/hml → Flux → verificação                      [manual]
-   → workflow "promover" prd  → PR para a branch prd do gitops → aprovação humana → Flux     [manual + aprovação]
+PR → ci (lint, arquitetura, testes, E2E, auditoria, Trivy) → merge na main
+   → CD: imagem no ACR (tag = commit curto) → commit em gitops/envs/dev → Flux → verificação   [automático; reverte se falhar]
+   → Promover hml → commit em gitops/envs/hml → Flux → verificação                           [manual; reverte se falhar]
+   → Promover prd → PR de release para a branch prd → aprovação humana → Flux → Verificar prd [manual + aprovação]
 ```
 
-- O pipeline **só mexe no git** (repositório `gitops` no Azure Repos); quem aplica no AKS é o Flux. No cluster, só leitura (DEP-04).
-- A mesma imagem passa por dev → hml → prd; o script recusa promover uma tag que não está no ambiente anterior.
-- Autenticação por **OIDC**, sem segredo guardado: a mesma identidade publica no ACR, faz commit no gitops e lê o cluster.
-- Sem login (ADR-003): cada ambiente recebe `loadBalancerSourceRanges` gerado de `IPS_PERMITIDOS`; `0.0.0.0/0` é recusado.
+- O pipeline **só mexe no git**; quem aplica no AKS é o Flux. No cluster, só leitura (DEP-04).
+- A mesma imagem passa por dev → hml → prd; prd só recebe a tag verificada em hml.
+- Autenticação por **OIDC**, sem segredo guardado.
+- Endereço: `http://<IP do ambiente>/projetos/` (Swagger em `/projetos/docs`). O IP é do ingress compartilhado do ambiente, criado pela plataforma no luza-timesheet.
+- Sem login (ADR-003): a restrição por IP de origem fica no controlador de ingress do ambiente, gerada pela plataforma a partir de `IPS_PERMITIDOS`; `0.0.0.0/0` é recusado.
 
 | Peça | Arquivo |
 |---|---|
-| CI + deploy em dev | `.github/workflows/ci.yml` |
-| Promoção hml/prd e verificação de prd | `.github/workflows/promover.yml` |
-| Commit no gitops / PR de prd | `deploy/promover.sh` (testado em `tests/test_deploy.py`) |
-| Verificação do ambiente | `deploy/verificar.sh` |
-| Configuração única do Azure | `deploy/bootstrap-azure.sh descobrir` e `configurar` |
+| CI | `.github/workflows/ci.yml` |
+| Publicação e deploy em dev | `.github/workflows/cd.yml` |
+| Promoção hml/prd | `.github/workflows/promover.yml` |
+| Verificação de prd após o merge | `.github/workflows/verificar-prd.yml` |
+| Ambientes (namespace, imagem, ingress) | `scripts/ambiente.py` (testado em `tests/test_ferramentas.py`) |
+| Verificação do ambiente | `scripts/verificar.sh` (testado com dublês) |
+| Configuração única do Azure | `infra/provisionar.sh` (depois da plataforma do luza-timesheet) |
 
-**Configuração única:** `az login` com a conta dona do lab, depois `deploy/bootstrap-azure.sh configurar`. O script imprime as variáveis para criar no GitHub (Settings → Secrets and variables → Actions → **Variables**): `ACR_NAME`, `AKS_RG`, `AKS_NAME`, `ADO_ORG`, `ADO_PROJECT`, `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `IPS_PERMITIDOS`. Sem elas, o CI roda tudo e não publica nem faz deploy.
+**Configuração única:** com `az login` e `gh auth login`, rode `./infra/provisionar.sh`. Ele mostra o plano, pede `sim` e cria as configurações do Flux, a branch `prd` protegida, a identidade OIDC e as variáveis do repositório. Antes disso, o CD fica desligado.
 
-**Proteja a `main`** (Settings → Branches): PR obrigatório, 1 aprovação, CODEOWNERS e os checks do CI.
+**Rollback:** dev e hml revertem sozinhos se a verificação falhar; manual com `git revert` do commit `deploy(cadastro-projetos): <amb> -> <tag>`. Em prd, PR de revert na branch `prd`.
 
-**Rollback:** `git revert` do commit `deploy(cadastro-projetos): <amb> -> <tag>` no gitops (dev/hml) ou PR de revert na `prd`. O commit traz a tag anterior.
-
-Custo: 1 disco de 1 GiB e 1 IP público por ambiente.
+Custo: 1 disco de 1 GiB por ambiente. Nenhum IP próprio: usa o do ingress do ambiente.
 
 ## Decisões em vigor
 
 | ADR | Decisão |
 |---|---|
 | [ADR-001](docs/adr/ADR-001-monolito-fastapi-sqlite.md) | Monolito FastAPI, SQLite trocável por PostgreSQL via `DATABASE_URL`; exceções conscientes a guardrails |
-| [ADR-002](docs/adr/ADR-002-github-actions-e-gitops-aks.md) | CI/CD no GitHub Actions, OIDC sem segredo, deploy via commit no gitops do Azure Repos e Flux no AKS |
-| [ADR-003](docs/adr/ADR-003-sem-autenticacao-na-v0.md) | v0.1 sem login, restrita por IP de origem |
+| [ADR-002](docs/adr/ADR-002-github-actions-e-gitops-aks.md) | CI no GitHub Actions e OIDC sem segredo (a parte do gitops no Azure Repos foi substituída pelo ADR-004) |
+| [ADR-004](docs/adr/ADR-004-gitops-no-repositorio-e-ingress-compartilhado.md) | GitOps neste repositório, padrão comum aos serviços da LUZA, ingress compartilhado em `/projetos` |
+| [ADR-003](docs/adr/ADR-003-sem-autenticacao-na-v0.md) | v0.1 sem login, restrita por IP de origem (no controlador de ingress do ambiente, ADR-004) |
 
 ## Histórico de versões
 
