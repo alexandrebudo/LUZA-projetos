@@ -12,7 +12,7 @@ set -euo pipefail
 RG="${RG:-rg-budo-lab-shared}"
 LOC="${LOC:-brazilsouth}"
 AKS="${AKS:-aks-budo-lab}"
-VM_SIZE="${VM_SIZE:-Standard_B2s}"
+VM_SIZE="${VM_SIZE:-Standard_D2als_v6}"   # 2 vCPU, 4 GiB (B2s não é liberado em assinaturas novas no brazilsouth)
 REPO="${REPO:-alexandrebudo/LUZA-projetos}"
 APP_NAME="${APP_NAME:-gh-luza-projetos}"
 TAGS=(solucao=budo-lab ambiente=shared dono=alexandre gerenciado-por=humano custo=lab)
@@ -132,15 +132,23 @@ fi
 existe az ad sp show --id "$APP_ID" || az ad sp create --id "$APP_ID" -o none
 SP_ID=$(az ad sp show --id "$APP_ID" --query id -o tsv)
 
+# O GitHub pode apresentar o repositório por nome ou por nome@id (formato novo, imutável): registra os dois.
+OWNER_ID=$(gh api "repos/$REPO" --jq .owner.id)
+REPO_ID=$(gh api "repos/$REPO" --jq .id)
+SUJEITO_ID="repo:${REPO%%/*}@${OWNER_ID}/${REPO##*/}@${REPO_ID}"
 for AMB in dev hml prd; do
-  if ! az ad app federated-credential list --id "$APP_ID" --query "[?name=='github-$AMB']" -o tsv | grep -q .; then
-    az ad app federated-credential create --id "$APP_ID" --parameters "{
-      \"name\": \"github-$AMB\",
-      \"issuer\": \"https://token.actions.githubusercontent.com\",
-      \"subject\": \"repo:$REPO:environment:$AMB\",
-      \"audiences\": [\"api://AzureADTokenExchange\"]
-    }" -o none
-  fi
+  for par in "github-$AMB|repo:$REPO:environment:$AMB" "github-$AMB-id|$SUJEITO_ID:environment:$AMB"; do
+    NOME_FC="${par%%|*}"; SUJEITO="${par##*|}"
+    JA_EXISTE=$(az ad app federated-credential list --id "$APP_ID" --query "[?name=='$NOME_FC'].name" -o tsv)
+    if [[ -z "$JA_EXISTE" ]]; then
+      az ad app federated-credential create --id "$APP_ID" --parameters "{
+        \"name\": \"$NOME_FC\",
+        \"issuer\": \"https://token.actions.githubusercontent.com\",
+        \"subject\": \"$SUJEITO\",
+        \"audiences\": [\"api://AzureADTokenExchange\"]
+      }" -o none
+    fi
+  done
 done
 
 log "Papéis da identidade (privilégio mínimo)"

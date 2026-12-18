@@ -43,7 +43,8 @@ jobs:
         run: |
           TAG=$(git rev-parse --short=7 HEAD)
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          if az acr repository show-tags -n "$ACR" --repository cadastro-projetos -o tsv 2>/dev/null | grep -qx "$TAG"; then
+          TAGS=$(az acr repository show-tags -n "$ACR" --repository cadastro-projetos -o tsv 2>/dev/null || true)
+          if grep -qx "$TAG" <<<"$TAGS"; then
             echo "Imagem $TAG já existe no ACR; não reconstrói."
             exit 0
           fi

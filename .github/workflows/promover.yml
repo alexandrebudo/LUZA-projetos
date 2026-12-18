@@ -44,7 +44,9 @@ jobs:
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
       - name: Conferir que a imagem existe no ACR (nunca reconstrói entre ambientes)
-        run: az acr repository show-tags -n "$ACR" --repository cadastro-projetos -o tsv | grep -qx "${{ steps.versao.outputs.tag }}"
+        run: |
+          TAGS=$(az acr repository show-tags -n "$ACR" --repository cadastro-projetos -o tsv)
+          grep -qx "${{ steps.versao.outputs.tag }}" <<<"$TAGS"
       - name: Promover para hml
         id: promocao
         run: |
