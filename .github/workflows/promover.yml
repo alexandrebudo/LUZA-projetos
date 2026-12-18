@@ -38,7 +38,7 @@ jobs:
           [[ -n "$TAG" ]] || { echo "dev ainda não tem versão publicada"; exit 1; }
           [[ "$TAG" =~ ^[0-9a-f]{7,40}$ ]] || { echo "tag inválida: use o SHA curto do git"; exit 1; }
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-      - uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
