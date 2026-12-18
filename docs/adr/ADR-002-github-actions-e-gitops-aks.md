@@ -1,6 +1,6 @@
 # ADR-002: Código e CI no GitHub; entrega no AKS do budo-lab via GitOps
 
-Status: Aceito (revisado em 2026-12-09: CD automatizado)
+Status: Parcialmente substituído pelo ADR-004 (promoção e local dos manifestos); CI e OIDC continuam valendo (revisado em 2026-12-09: CD automatizado)
 Data: 2026-12-09
 Autor: Martin (revisado por: Alexandre Budó)
 

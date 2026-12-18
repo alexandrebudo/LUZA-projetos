@@ -161,3 +161,23 @@ def test_busca_com_caracteres_especiais_nao_quebra(c, estrutura):
 def test_catalogo_filtra_por_status(c, estrutura):
     r = c.get("/api/v1/catalogo/projetos?status=em_andamento")
     assert r.json() and all(p["status"] == "em_andamento" for p in r.json())
+
+
+# ---------------------------------------------------------------- atrás do ingress em /projetos (ADR-004)
+def test_swagger_atras_do_ingress_usa_o_prefixo():
+    """Com root path /projetos (UVICORN_ROOT_PATH no ingress), o Swagger busca /projetos/openapi.json."""
+    with TestClient(app, root_path="/projetos") as cp:
+        r = cp.get("/docs")
+        assert r.status_code == 200 and "/projetos/openapi.json" in r.text
+        assert cp.get("/health").json()["status"] == "ok"
+
+
+def test_tela_nao_usa_caminhos_absolutos():
+    """A tela funciona na raiz e sob /projetos: nenhum href, src ou fetch pode começar com "/"."""
+    import re
+    from pathlib import Path
+
+    html = (Path(__file__).resolve().parents[1] / "app/static/index.html").read_text()
+    assert not re.findall(r"""(?:href|src)=["']/(?!/)""", html)
+    assert not re.findall(r"""fetch\(\s*["'`]/""", html)
+    assert "location.pathname" in html

@@ -53,13 +53,16 @@
 <body>
 <header>
   <h1>Cadastro de Projetos</h1><span>estrutura para o timesheet</span>
-  <a href="/docs" target="_blank">API (Swagger) ↗</a>
+  <a id="link-docs" href="docs" target="_blank">API (Swagger) ↗</a>
 </header>
 <nav id="abas"></nav>
 <main id="conteudo"></main>
 
 <script>
-const API = "/api/v1";
+// A página pode estar na raiz (/) ou atrás do ingress (/projetos): todos os caminhos partem de BASE.
+const BASE = location.pathname.replace(/\/+$/, "");
+const API = BASE + "/api/v1";
+document.getElementById("link-docs").href = BASE + "/docs";
 let META = [], atual = null, selecionado = null, cache = {};
 let navegacao = 0;  // muda a cada troca de aba; respostas atrasadas da aba anterior são descartadas
 const obsoleta = n => n !== navegacao;
@@ -223,7 +226,7 @@ async function formulario(item = null) {
 function aviso(t, tipo) { const m = $("#msg"); if (m) { m.textContent = t; m.className = "msg " + tipo; } }
 
 function telaApi() {
-  const base = location.origin;
+  const base = location.origin + BASE;
   $("#conteudo").innerHTML = `<section class="card api">
     <h2 style="margin-top:0">Consumo da lista por outros sistemas</h2>
     <p>Endpoints somente leitura, com a hierarquia já resolvida. Sem autenticação nesta versão.</p>
@@ -235,7 +238,7 @@ function telaApi() {
       <li><code>GET ${base}/api/v1/catalogo/estrutura</code> — árvore completa, de empresas a projetos.</li>
       <li><code>GET ${base}/openapi.json</code> — contrato OpenAPI, para gerar clientes.</li>
     </ul>
-    <p><a href="/api/v1/catalogo/projetos" target="_blank">Ver a lista agora ↗</a> · <a href="/docs" target="_blank">Testar no Swagger ↗</a></p>
+    <p><a href="${BASE}/api/v1/catalogo/projetos" target="_blank">Ver a lista agora ↗</a> · <a href="${BASE}/docs" target="_blank">Testar no Swagger ↗</a></p>
   </section>`;
 }
 

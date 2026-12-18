@@ -1,0 +1,19 @@
+# Publica o serviço em http://<IP do ambiente>/projetos. O IP é do ingress compartilhado do ambiente
+# (controlador nginx-<amb>, criado pela plataforma no luza-timesheet). A classe é trocada por ambiente.
+# A restrição por IP de origem (sem login na v0.1, ADR-003) fica no controlador do ambiente.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: cadastro-projetos
+  annotations:
+    nginx.ingress.kubernetes.io/use-regex: "true"
+    nginx.ingress.kubernetes.io/rewrite-target: /$2
+    nginx.ingress.kubernetes.io/proxy-body-size: 1m
+spec:
+  ingressClassName: nginx-dev
+  rules:
+    - http:
+        paths:
+          - path: /projetos(/|$)(.*)
+            pathType: ImplementationSpecific
+            backend: {service: {name: cadastro-projetos, port: {number: 80}}}
