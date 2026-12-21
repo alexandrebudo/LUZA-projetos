@@ -1,6 +1,9 @@
 FROM python:3.12-slim
 
-ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
+# Versão = commit curto, passada pelo CD; aparece em GET /health (rastreabilidade e verificação no cluster)
+ARG APP_VERSION=dev
+
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 APP_VERSION=${APP_VERSION} \
     DATABASE_URL=sqlite:////data/cadastro.db
 
 # Atualizações de segurança do Debian: a imagem base pode estar atrás dos patches (Trivy barra HIGH corrigível)

@@ -2,3 +2,22 @@
 namespace: cadastro-projetos-hml
 resources:
   - namespace.yaml
+  - ../../apps/cadastro-projetos/base
+images:
+  - name: cadastro-projetos
+    newName: acrbudolab25.azurecr.io/cadastro-projetos
+    newTag: d7f9356
+patches:
+  - target: {kind: Ingress, name: cadastro-projetos}
+    patch: |-
+      - op: replace
+        path: /spec/ingressClassName
+        value: nginx-hml
+  - target: {kind: Job, name: cadastro-projetos-verificacao}
+    patch: |-
+      - op: replace
+        path: /metadata/name
+        value: cadastro-projetos-verificacao-d7f9356
+      - op: replace
+        path: /spec/template/spec/containers/0/env/0/value
+        value: "d7f9356"

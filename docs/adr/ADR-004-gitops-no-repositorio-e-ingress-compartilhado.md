@@ -37,3 +37,18 @@ por ambiente (9 IPs) e todos criavam os namespaces `dev`, `hml` e `prd`, disputa
 
 ## Guardrails relacionados
 DEP-02, DEP-03, DEP-04, DEP-06, DEP-07, DEP-10; OPS-03, OPS-05; SEC-01, SEC-02.
+
+## Revisão 2026-12-20: verificação dentro do cluster
+
+O primeiro deploy em dev (versão `fd22cf2`) subiu e ficou pronto no cluster, mas a verificação falhou e o pipeline reverteu:
+o `verificar.sh` testava pelo IP do ingress, e o ingress só aceita `IPS_PERMITIDOS` (ADR-003). O runner do GitHub não está
+nessa lista, nem deve estar (são milhares de IPs que mudam).
+
+Decisão: a checagem funcional roda **dentro do cluster**, num Job versionado no gitops (`verificacao.yaml`) e aplicado pelo
+Flux junto com a versão. O Job usa a própria imagem, espera `/health` responder com a versão esperada (a imagem carrega a
+tag em `APP_VERSION`) e chama API, tela e Swagger. O pipeline continua só lendo o cluster (DEP-04): espera o Job terminar,
+mostra a saída e confere a classe e o IP do ingress. O acesso de fora pelo ingress vira opcional (`VERIFICAR_EXTERNO=1`),
+para quando a origem estiver em `IPS_PERMITIDOS`.
+
+Limite conhecido: o roteamento do nginx em `/projetos` não é exercitado pelo pipeline; fica coberto pela configuração
+do ingress (conferida), pelos testes de prefixo da aplicação e pela checagem manual M1/M2 a partir de um IP liberado.

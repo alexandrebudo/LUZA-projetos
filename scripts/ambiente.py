@@ -29,6 +29,11 @@ def classe_ingress(ambiente: str) -> str:
     return f"nginx-{ambiente}"
 
 
+def job_verificacao(tag: str) -> str:
+    """Nome do Job de verificação da versão: um por tag, para o Flux criar um novo a cada promoção."""
+    return f"{APP}-verificacao-{tag[:7]}"
+
+
 _ACR = re.compile(r"^[a-z0-9]{5,50}$")
 _TAG = re.compile(r"^[0-9a-f]{7,40}$")
 
@@ -61,6 +66,14 @@ def conteudo(ambiente: str, acr: str | None = None, tag: str | None = None) -> s
             "      - op: replace",
             "        path: /spec/ingressClassName",
             f"        value: {classe_ingress(ambiente)}",
+            f"  - target: {{kind: Job, name: {APP}-verificacao}}",
+            "    patch: |-",
+            "      - op: replace",
+            "        path: /metadata/name",
+            f"        value: {job_verificacao(tag)}",
+            "      - op: replace",
+            "        path: /spec/template/spec/containers/0/env/0/value",
+            f'        value: "{tag[:7]}"',
         ]
     return "\n".join(linhas) + "\n"
 
