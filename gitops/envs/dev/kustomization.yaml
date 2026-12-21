@@ -2,14 +2,3 @@
 namespace: cadastro-projetos-dev
 resources:
   - namespace.yaml
-  - ../../apps/cadastro-projetos/base
-images:
-  - name: cadastro-projetos
-    newName: acrbudolab25.azurecr.io/cadastro-projetos
-    newTag: fd22cf2
-patches:
-  - target: {kind: Ingress, name: cadastro-projetos}
-    patch: |-
-      - op: replace
-        path: /spec/ingressClassName
-        value: nginx-dev
