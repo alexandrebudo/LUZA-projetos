@@ -16,6 +16,7 @@ Garantir que a estrutura de projetos é íntegra e que o catálogo entrega a out
 | R5 | Exposição pública sem login | Alteração ou exclusão por terceiros | Restrição de IP obrigatória (ADR-003); checklist manual M1 |
 | R6 | Tela mostra dados de outra aba (corrida assíncrona) | Cadastro no pai errado | Defeito D1 corrigido; E2E com rede lenta (CA-08) |
 | R8 | Promoção de imagem não testada, IP aberto ou tag forjada no deploy | Versão errada ou cadastro exposto | `scripts/ambiente.py` recusa tag e ACR inválidos; prd só aceita a tag de hml; verificação reverte dev/hml; IP restrito na plataforma (`0.0.0.0/0` recusado); 25 testes |
+| R9 | Verificação de deploy depender de acesso externo bloqueado pela restrição de IP (falso negativo, reverte versão saudável) | Deploy nunca conclui | Job de verificação dentro do cluster (`tests/test_job_verificacao.py` roda o script real); acesso externo opcional |
 | R7 | Dependência ou action comprometida | Vazamento de credenciais do pipeline | pip-audit, Trivy, Dependabot, actions fixadas por hash |
 
 ## 3. Níveis de teste
@@ -68,6 +69,7 @@ Garantir que a estrutura de projetos é íntegra e que o catálogo entrega a out
 | ID | Severidade | Descrição | Status |
 |---|---|---|---|
 | D1 | Média | Com rede lenta, a lista do filtro, a tabela ou o formulário da aba anterior eram desenhados na aba nova (opções erradas no filtro, erro de script em abas sem filtro). | Corrigido; testes E2E falham na versão anterior e passam na corrigida |
+| D3 | Alta | Primeiro deploy em dev revertido: verificação testava pelo IP do ingress, fechado ao runner pelo ADR-003. | Corrigido: verificação dentro do cluster (ADR-004, revisão 2026-12-20) |
 | D2 | Alta | Versão fixada do FastAPI trazia Starlette com 4 vulnerabilidades conhecidas. | Corrigido (FastAPI 0.166 / Starlette 1.x); pip-audit no CI |
 
 ## 8. Lacunas conhecidas
