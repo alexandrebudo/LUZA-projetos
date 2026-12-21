@@ -49,7 +49,7 @@ jobs:
             exit 0
           fi
           az acr login -n "$ACR"
-          docker build -t "$ACR.azurecr.io/cadastro-projetos:$TAG" \
+          docker build -t "$ACR.azurecr.io/cadastro-projetos:$TAG" --build-arg APP_VERSION="$TAG" \
             --label org.opencontainers.image.revision="$SHA" \
             --label org.opencontainers.image.source="${{ github.server_url }}/${{ github.repository }}" .
           docker push "$ACR.azurecr.io/cadastro-projetos:$TAG"

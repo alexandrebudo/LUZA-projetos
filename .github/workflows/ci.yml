@@ -32,7 +32,7 @@ jobs:
       - name: Lint e formatação (ruff, shellcheck)
         run: ruff check . && ruff format --check . && shellcheck scripts/*.sh infra/*.sh
       - name: Testes do gerador de ambientes, do render e da verificação (dublês)
-        run: pytest tests/test_ferramentas.py -q
+        run: pytest tests/test_ferramentas.py tests/test_job_verificacao.py -q
       - name: Teste de arquitetura (import-linter, ARQ-07)
         run: PYTHONPATH=. lint-imports
       - name: Testes de API com cobertura (mínimo 85%)

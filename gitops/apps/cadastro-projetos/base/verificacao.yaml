@@ -1,0 +1,67 @@
+# Verificação de fumaça DENTRO do cluster, aplicada pelo Flux junto com a versão (DEP-04: o pipeline só lê o resultado).
+# Por que aqui e não pelo IP do ingress: o ingress só aceita IPS_PERMITIDOS (ADR-003), e o runner do GitHub não está
+# nessa lista. O nome recebe a tag (scripts/ambiente.py), então cada promoção cria um Job novo e o Flux remove o antigo.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: cadastro-projetos-verificacao
+  labels: {papel: verificacao}
+  annotations:
+    kustomize.toolkit.fluxcd.io/force: enabled   # Job é imutável: se o spec mudar com o mesmo nome, recria
+spec:
+  backoffLimit: 1
+  activeDeadlineSeconds: 420
+  template:
+    metadata:
+      labels: {app: cadastro-projetos-verificacao}   # não pode casar com o seletor do Service/Deployment
+    spec:
+      restartPolicy: Never
+      securityContext: {runAsNonRoot: true, runAsUser: 10001}
+      containers:
+        - name: verificacao
+          image: cadastro-projetos   # mesma imagem da versão promovida (python já incluso)
+          env:
+            - {name: VERSAO_ESPERADA, value: definida-por-ambiente}   # scripts/ambiente.py troca pela tag
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {cpu: 100m, memory: 96Mi}
+          command: ["python", "-c"]
+          args:
+            - |
+              import json, os, sys, time, urllib.request
+              BASE = os.environ.get("BASE_URL", "http://cadastro-projetos")
+              ESPERADA = os.environ["VERSAO_ESPERADA"]
+              ESPERA_S = int(os.environ.get("ESPERA_S", "300"))
+
+              def get(caminho):
+                  with urllib.request.urlopen(BASE + caminho, timeout=5) as r:
+                      return r.status, r.read()
+
+              fim = time.time() + ESPERA_S
+              while True:  # espera a versão nova responder (Recreate: o pod antigo sai antes)
+                  try:
+                      status, corpo = get("/health")
+                      versao = json.loads(corpo).get("versao")
+                      if status == 200 and versao == ESPERADA:
+                          break
+                      print(f"aguardando versao {ESPERADA}; respondeu {versao}", flush=True)
+                  except Exception as e:  # noqa: BLE001
+                      print(f"aguardando o servico: {e}", flush=True)
+                  if time.time() > fim:
+                      print(f"ERRO: a versao {ESPERADA} nao respondeu em {ESPERA_S}s", flush=True)
+                      sys.exit(1)
+                  time.sleep(5)
+
+              falhas = 0
+              for caminho in ["/health", "/api/v1/catalogo/projetos?limit=1", "/api/v1/catalogo/estrutura",
+                              "/api/v1/_meta", "/", "/docs", "/openapi.json"]:
+                  try:
+                      status = get(caminho)[0]
+                  except Exception as e:  # noqa: BLE001
+                      status = f"falhou: {e}"
+                  print(f"GET {caminho} -> {status}", flush=True)
+                  falhas += status != 200
+              if falhas:
+                  print(f"ERRO: {falhas} verificacao(oes) falharam", flush=True)
+                  sys.exit(1)
+              print(f"VERIFICACAO OK: versao {ESPERADA}", flush=True)

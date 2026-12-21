@@ -95,6 +95,11 @@ def test_manifestos_renderizam_com_versao_publicada(tmp_path, amb):
     assert "kind: PersistentVolumeClaim" in saida and "runAsNonRoot: true" in saida
     assert f"ingressClassName: nginx-{amb}" in saida and "path: /projetos(/|$)(.*)" in saida
     assert "type: LoadBalancer" not in saida  # IP só no ingress compartilhado
+    assert (
+        "name: cadastro-projetos-verificacao-3cc1b5c" in saida
+        and "name: VERSAO_ESPERADA\n          value: 3cc1b5c" in saida
+    )
+    assert "app: cadastro-projetos-verificacao" in saida  # pod do Job fora do seletor do Service
 
 
 # ---------------------------------------------------------------- verificar.sh (dublês de az, kubectl e curl)
@@ -107,11 +112,15 @@ DUBLES = {
 case "$*" in
   *"get deploy"*) printf '%s' "$FAKE_IMAGEM" ;;
   *"rollout status"*) exit "${FAKE_ROLLOUT:-0}" ;;
+  *"get job"*Complete*) printf '%s' "${FAKE_JOB_OK-True}" ;;
+  *"get job"*Failed*) printf '%s' "$FAKE_JOB_FALHOU" ;;
+  *"logs job/"*) echo "VERIFICACAO OK: versao abc1234" ;;
+  *"get ingress"*ingressClassName*) printf '%s' "${FAKE_CLASSE-nginx-dev}" ;;
   *"get ingress"*) printf '%s' "$FAKE_IP" ;;
   *) exit 0 ;;
 esac
 """,
-    "curl": "#!/bin/sh\nprintf '%s' \"${FAKE_HTTP:-200}\"\n",
+    "curl": '#!/bin/sh\n[ -n "$CURL_LOG" ] && echo "$*" >> "$CURL_LOG"\nprintf \'%s\' "${FAKE_HTTP:-200}"\n',
     "sleep": "#!/bin/sh\nexit 0\n",
 }
 
@@ -143,12 +152,14 @@ def rodar(tmp_path, **fake):
     )
 
 
-def test_sucesso_quando_flux_aplicou_rollout_ok_e_http_200(tmp_path):
-    r = rodar(tmp_path)
+def test_sucesso_quando_flux_aplicou_rollout_ok_e_job_do_cluster_concluiu(tmp_path):
+    curl_log = tmp_path / "curl.log"
+    r = rodar(tmp_path, CURL_LOG=str(curl_log))
     assert r.returncode == 0, r.stdout + r.stderr
-    assert "OK: dev publicado" in r.stdout
-    assert "http://20.1.2.3/projetos/" in (tmp_path / "resumo.md").read_text()
-    assert "/projetos/docs" in (tmp_path / "resumo.md").read_text()
+    assert "OK: dev publicado" in r.stdout and "VERIFICACAO OK" in r.stdout
+    resumo = (tmp_path / "resumo.md").read_text()
+    assert "http://20.1.2.3/projetos/" in resumo and "/projetos/docs" in resumo
+    assert not curl_log.exists()  # por padrão não acessa de fora: o ingress só aceita IPS_PERMITIDOS
 
 
 def test_falha_se_o_flux_nao_aplica_a_tag_no_prazo(tmp_path):
@@ -160,19 +171,37 @@ def test_falha_se_o_rollout_nao_conclui(tmp_path):
     assert rodar(tmp_path, FAKE_ROLLOUT="1").returncode != 0
 
 
-def test_falha_se_o_servico_nao_responde_200(tmp_path):
-    r = rodar(tmp_path, FAKE_HTTP="503")
-    assert r.returncode != 0 and "esperado 200" in r.stdout
+def test_falha_se_a_verificacao_no_cluster_falha(tmp_path):
+    r = rodar(tmp_path, FAKE_JOB_OK="", FAKE_JOB_FALHOU="True")
+    assert r.returncode != 0 and "verificação dentro do cluster falhou" in r.stdout
+    assert "saída do Job cadastro-projetos-verificacao-abc1234" in r.stdout  # logs para diagnóstico
 
 
-def test_falha_se_o_service_nao_recebe_ip(tmp_path):
+def test_falha_se_o_job_de_verificacao_nao_termina(tmp_path):
+    r = rodar(tmp_path, FAKE_JOB_OK="", FAKE_JOB_FALHOU="")
+    assert r.returncode != 0 and "não terminou a tempo" in r.stdout
+
+
+def test_falha_se_o_ingress_esta_na_classe_errada(tmp_path):
+    r = rodar(tmp_path, FAKE_CLASSE="nginx-prd")
+    assert r.returncode != 0 and "esperado nginx-dev" in r.stdout
+
+
+def test_falha_se_o_ingress_nao_recebe_ip(tmp_path):
     r = rodar(tmp_path, FAKE_IP="")
     assert r.returncode != 0 and "ingress sem IP público" in r.stdout
 
 
-def test_consulta_o_namespace_do_servico_no_ambiente(tmp_path):
+def test_verificacao_externa_e_opcional_e_explica_falha_de_ip(tmp_path):
+    assert rodar(tmp_path, VERIFICAR_EXTERNO="1").returncode == 0
+    r = rodar(tmp_path, VERIFICAR_EXTERNO="1", FAKE_HTTP="000")
+    assert r.returncode != 0 and "IPS_PERMITIDOS" in r.stdout
+
+
+def test_consulta_o_namespace_e_o_job_da_versao(tmp_path):
     log = tmp_path / "kubectl.log"
     assert rodar(tmp_path, KUBECTL_LOG=str(log)).returncode == 0
     chamadas = log.read_text()
     assert "-n cadastro-projetos-dev get deploy" in chamadas and "-n cadastro-projetos-dev get ingress" in chamadas
+    assert "-n cadastro-projetos-dev get job cadastro-projetos-verificacao-abc1234" in chamadas
     assert "-n dev " not in chamadas
