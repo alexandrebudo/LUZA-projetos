@@ -1,4 +1,4 @@
-FROM python:3.12-slim
+FROM python:3.15-slim
 
 # Versão = commit curto, passada pelo CD; aparece em GET /health (rastreabilidade e verificação no cluster)
 ARG APP_VERSION=dev
